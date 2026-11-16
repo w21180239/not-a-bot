@@ -676,13 +676,8 @@ fn guard_inner(original: &str, text: &str) -> (String, Vec<String>) {
         original.split("\n\n").collect(),
         text.split("\n\n").collect(),
     );
-    let out = if op.len() == tp.len() && op.len() > 1 {
-        op.iter()
-            .zip(&tp)
-            .map(|(o, t)| guard_paragraph(o, t, &mut warnings))
-            .collect::<Vec<_>>()
-            .join("\n\n")
-    } else if op.len() > 1 && tp.len() > 1 {
+    // Equal counts are aligned too: a merge plus a split keeps the count but shifts every pair.
+    let out = if op.len() > 1 && tp.len() > 1 {
         let mut parts = Vec::new();
         let mut greeted = false;
         for (mut o, t) in align_paragraphs(&op, &tp) {
@@ -923,6 +918,17 @@ mod tests {
             "The order ships Monday. We value you as part of the Waikato farming community.";
         assert_eq!(drift_count(original, "The order ships Monday."), 0);
         assert_eq!(drift_count(original, "The order ships soon."), 1);
+    }
+
+    #[test]
+    fn a_merge_and_a_split_with_equal_counts_are_aligned() {
+        let original = "The museum opens at 9 am.\n\nEntry costs NZD 40 for adults.\n\n\
+            Guided tours leave from the north gate. Bookings close at 5 pm the day before.";
+        let rewrite = "The museum opens at 9 am, and adult entry costs NZD 40.\n\n\
+            Guided tours leave from the north gate.\n\nBook by 5 pm the day before.";
+        let (text, warnings) = guard(original, rewrite);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(text, rewrite);
     }
 
     #[test]
