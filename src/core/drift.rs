@@ -635,11 +635,15 @@ pub fn guard(original: &str, text: &str) -> (String, Vec<String>) {
             match (o.is_empty(), t.is_empty()) {
                 (_, true) => {}
                 (true, false) => parts.push(t.join("\n\n")),
-                _ => parts.push(guard_paragraph(
-                    &o.join("\n\n"),
-                    &t.join("\n\n"),
-                    &mut warnings,
-                )),
+                _ => {
+                    let t = t.join("\n\n");
+                    let r = guard_paragraph(&o.join("\n\n"), &t, &mut warnings);
+                    // A restored original brings its own heading; drop the rewrite's added one before it.
+                    if r != t && r.lines().next().is_some_and(is_heading_line) {
+                        drop_added_heading(&mut parts, &op);
+                    }
+                    parts.push(r);
+                }
             }
         }
         parts.join("\n\n")
@@ -658,6 +662,27 @@ fn is_courtesy_paragraph(p: &str) -> bool {
             .iter()
             .all(|s| s.trim().is_empty() || is_filler(s))
         || is_salutation(t)
+}
+
+/// Removes a trailing heading paragraph the rewrite added (absent from the original).
+fn drop_added_heading(parts: &mut Vec<String>, op: &[&str]) {
+    let Some(last) = parts.last_mut() else { return };
+    let (head, tail) = last.rsplit_once("\n\n").unwrap_or(("", last.as_str()));
+    if !is_heading_line(tail) || op.iter().any(|p| p.trim() == tail.trim()) {
+        return;
+    }
+    if head.is_empty() {
+        parts.pop();
+    } else {
+        let keep = head.len();
+        last.truncate(keep);
+    }
+}
+
+/// A single Markdown ATX heading line.
+fn is_heading_line(p: &str) -> bool {
+    let t = p.trim();
+    !t.contains('\n') && t.starts_with('#') && t.trim_start_matches('#').starts_with(' ')
 }
 
 /// A short greeting or sign-off line ending in a comma.
@@ -1040,5 +1065,20 @@ mod tests {
             .filter(|p| p.trim_end().ends_with(',') && p.contains("Dana"))
             .count();
         assert_eq!(salutations, 1, "{out}");
+    }
+
+    #[test]
+    fn restored_original_heading_replaces_the_rewrite_heading_before_it() {
+        let original = "## Overview\n\nThis page explains how to recover the job queue after a crash.\n\n### Key Steps\n\n- **Stop the worker:** Set `queue.worker.enabled=false` so no new jobs start.\n- **Clear the lock:** Delete the row in `job_lock` for the site.\n- **Restart and check:** Turn the worker back on and confirm `last_run_at` moves within 5 minutes.\n\n### Summary\n\nBy following these steps, you can ensure a seamless and robust recovery experience.";
+        let rewrite = "## Overview\n\nThis covers getting the job queue going again after a crash.\n\n### Recovery steps\n\nStop the worker, clear the lock and restart it.";
+        let (out, _) = guard(original, rewrite);
+        let paras: Vec<&str> = out.split("\n\n").collect();
+        assert!(
+            !paras
+                .windows(2)
+                .any(|w| is_heading_line(w[0]) && is_heading_line(w[1])),
+            "{out}"
+        );
+        assert!(out.contains("### Key Steps"), "{out}");
     }
 }
