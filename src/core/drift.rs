@@ -589,7 +589,12 @@ fn sentences(text: &str) -> Vec<&str> {
     let mut k = 0;
     while k < chars.len() {
         let (i, c) = chars[k];
-        let ends = c == '\n' || matches!(c, '.' | '!' | '?' | '…');
+        // An initial ("M. D. Anderson") is not a sentence end.
+        let initial = c == '.'
+            && k >= 1
+            && chars[k - 1].1.is_uppercase()
+            && (k == 1 || !chars[k - 2].1.is_alphanumeric());
+        let ends = !initial && (c == '\n' || matches!(c, '.' | '!' | '?' | '…'));
         if ends {
             let mut j = k + 1;
             while j < chars.len() && matches!(chars[j].1, '.' | '!' | '?' | '"' | '\'' | ')') {
@@ -1090,6 +1095,8 @@ mod tests {
         let s = sentences(t);
         assert_eq!(s.concat(), t);
         assert_eq!(s.len(), 4, "{s:?}");
+        let n = "We are working with the M. D. Anderson Blood Bank. Thanks.";
+        assert_eq!(sentences(n).len(), 2, "{:?}", sentences(n));
     }
 
     #[test]
