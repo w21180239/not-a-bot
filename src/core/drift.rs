@@ -606,6 +606,79 @@ fn guard_paragraph(original: &str, text: &str, warnings: &mut Vec<String>) -> St
     format!("{}{}", content(original).trim_end(), trailing_space(text))
 }
 
+/// Rewrite sentences assigned in order to original paragraphs (non-decreasing
+/// index, maximal total word overlap; ties stay with the earlier paragraph).
+fn assign_sentences<'a>(originals: &[&str], rewrite: &[&'a str]) -> Vec<Vec<&'a str>> {
+    use crate::core::repair::overlap;
+    let (p, s) = (originals.len(), rewrite.len());
+    let mut best = vec![vec![(0.0f64, 0usize); p]; s];
+    for k in 0..s {
+        for j in 0..p {
+            let gain = overlap(rewrite[k], originals[j]);
+            if k == 0 {
+                best[k][j] = (gain, 0);
+                continue;
+            }
+            let mut pick = (best[k - 1][0].0, 0);
+            for (q, prev) in best[k - 1].iter().enumerate().take(j + 1).skip(1) {
+                if prev.0 > pick.0 {
+                    pick = (prev.0, q);
+                }
+            }
+            best[k][j] = (pick.0 + gain, pick.1);
+        }
+    }
+    let mut out = vec![Vec::new(); p];
+    let mut j = (0..p).fold(0, |a, b| {
+        if best[s - 1][b].0 > best[s - 1][a].0 {
+            b
+        } else {
+            a
+        }
+    });
+    for k in (0..s).rev() {
+        out[j].push(rewrite[k]);
+        j = best[k][j].1;
+    }
+    out.iter_mut().for_each(|v| v.reverse());
+    out
+}
+
+/// A group of original paragraphs against one rewrite span. Checked whole
+/// first; when that fails and the group has several originals, the rewrite's
+/// sentences are assigned to the originals and each paragraph is guarded alone,
+/// so one lost fact restores one paragraph, not the group.
+fn guard_group(o: &[&str], t: &[&str], warnings: &mut Vec<String>) -> String {
+    let (original, text) = (o.join("\n\n"), t.join("\n\n"));
+    if o.len() < 2 || guard_issues(&original, &text).is_empty() {
+        return guard_paragraph(&original, &text, warnings);
+    }
+    let ts: Vec<&str> = sentences(&text)
+        .into_iter()
+        .filter(|s| !s.trim().is_empty())
+        .collect();
+    if !ts.is_empty() {
+        let mut local = Vec::new();
+        let mut parts = Vec::new();
+        for (p, assigned) in o.iter().zip(assign_sentences(o, &ts)) {
+            let piece = assigned.concat();
+            if piece.trim().is_empty() {
+                if guard_issues(p, "").is_empty() {
+                    continue;
+                }
+                parts.clear();
+                break;
+            }
+            parts.push(guard_paragraph(p, piece.trim_end(), &mut local));
+        }
+        if !parts.is_empty() {
+            warnings.extend(local);
+            return parts.join("\n\n");
+        }
+    }
+    guard_paragraph(&original, &text, warnings)
+}
+
 /// Drift guard for a finished rewrite: paragraphs (and sentences) whose
 /// meaning-carrying surface disagrees with the original fall back to the
 /// original text. Returns the text and one warning per fallback.
@@ -633,11 +706,7 @@ pub fn guard(original: &str, text: &str) -> (String, Vec<String>) {
             match (o.is_empty(), t.is_empty()) {
                 (_, true) => {}
                 (true, false) => parts.push(t.join("\n\n")),
-                _ => parts.push(guard_paragraph(
-                    &o.join("\n\n"),
-                    &t.join("\n\n"),
-                    &mut warnings,
-                )),
+                _ => parts.push(guard_group(&o, &t, &mut warnings)),
             }
         }
         parts.join("\n\n")
@@ -1028,5 +1097,18 @@ mod tests {
             .filter(|p| p.trim_end().ends_with(',') && p.contains("Dana"))
             .count();
         assert_eq!(salutations, 1, "{out}");
+    }
+
+    #[test]
+    fn merged_group_restores_only_the_paragraph_that_lost_a_fact() {
+        let original = "Hi Sam,\n\nYour invoices from 15 October are all safe and visible in the Finance tab. Nothing was deleted.\n\nThe date filter defaulted to Today after the update on 16 October. Switch it to Last 7 days to see them.\n\nWe logged this as ACME-1301 and the fix ships in the next release. Thanks for your patience.";
+        let rewrite = "Hi Sam,\n\nYour invoices from 15 October are all safe and visible in the Finance tab, and nothing was deleted. After the update on 16 October the date filter defaulted to Today, so switch it to Last 7 days to see them. A fix ships in the next release.";
+        let (out, warnings) = guard(original, rewrite);
+        let parts: Vec<&str> = out.split("\n\n").collect();
+        assert_eq!(parts.len(), 4, "{out}");
+        assert!(parts[1].contains("and nothing was deleted"), "{out}");
+        assert!(parts[2].contains("so switch it"), "{out}");
+        assert!(parts[3].contains("ACME-1301"), "{out}");
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
     }
 }
