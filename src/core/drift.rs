@@ -479,7 +479,47 @@ fn only_gained(issue: &str) -> bool {
 /// that is an AI-flavoured word. Facts with digits always count: a number moved
 /// elsewhere can change meaning.
 fn keeps_fact_missing(fact: &str) -> bool {
-    fact.chars().any(|c| c.is_ascii_digit()) || !is_ai_word(&fact.to_lowercase())
+    (fact.chars().any(|c| c.is_ascii_digit()) || !is_ai_word(&fact.to_lowercase()))
+        && !GUARD_DOC.with(|d| only_at_starts(fact, &d.borrow()))
+}
+
+thread_local! {
+    /// The whole original during [`guard`], so paragraph and sentence checks see every use of a word.
+    static GUARD_DOC: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// A capitalised word that `doc` only ever uses to open a sentence, line,
+/// heading or list item ("Use", "Plan"): capitalised by position, not a name.
+fn only_at_starts(word: &str, doc: &str) -> bool {
+    if doc.is_empty()
+        || !word.chars().all(char::is_alphabetic)
+        || !word.chars().next().is_some_and(char::is_uppercase)
+    {
+        return false;
+    }
+    let mut seen = false;
+    for (pos, _) in doc.match_indices(word) {
+        let after = doc[pos + word.len()..].chars().next();
+        if after.is_some_and(|c| c.is_alphanumeric()) {
+            continue;
+        }
+        let before = &doc[..pos];
+        if before
+            .chars()
+            .next_back()
+            .is_some_and(|c| c.is_alphanumeric())
+        {
+            continue;
+        }
+        let lead = before.trim_end_matches(|c: char| {
+            matches!(c, ' ' | '\t' | '#' | '*' | '-' | '>' | '"' | '(' | '_')
+        });
+        if !(lead.is_empty() || lead.ends_with(['\n', '.', '!', '?', ':'])) {
+            return false;
+        }
+        seen = true;
+    }
+    seen
 }
 
 /// A word on the lint list of AI-flavoured vocabulary or a filler marker: the
@@ -612,6 +652,13 @@ fn guard_paragraph(original: &str, text: &str, warnings: &mut Vec<String>) -> St
 /// meaning-carrying surface disagrees with the original fall back to the
 /// original text. Returns the text and one warning per fallback.
 pub fn guard(original: &str, text: &str) -> (String, Vec<String>) {
+    GUARD_DOC.with(|d| *d.borrow_mut() = original.to_string());
+    let (out, warnings) = guard_inner(original, text);
+    GUARD_DOC.with(|d| d.borrow_mut().clear());
+    (out, warnings)
+}
+
+fn guard_inner(original: &str, text: &str) -> (String, Vec<String>) {
     let mut warnings = Vec::new();
     let (op, tp): (Vec<&str>, Vec<&str>) = (
         original.split("\n\n").collect(),
@@ -1040,5 +1087,19 @@ mod tests {
             .filter(|p| p.trim_end().ends_with(',') && p.contains("Dana"))
             .count();
         assert_eq!(salutations, 1, "{out}");
+    }
+
+    #[test]
+    fn a_word_capitalised_only_by_position_is_not_a_name() {
+        let doc = "## Plan\n\nPlan the week on Sunday. Use the Sonata app.\n\n- Use a timer.";
+        assert!(only_at_starts("Plan", doc));
+        assert!(only_at_starts("Use", doc));
+        assert!(!only_at_starts("Sonata", doc));
+        assert!(!only_at_starts("Sunday", doc));
+        let o = "Plan meals on Sunday so the week runs on autopilot.";
+        let (out, w) = guard(o, "Sort out meals on Sunday and the week runs itself.");
+        assert!(w.is_empty(), "{w:?} {out}");
+        let (_, w) = guard("Book the Sonata room.", "Book the big room.");
+        assert!(!w.is_empty());
     }
 }
