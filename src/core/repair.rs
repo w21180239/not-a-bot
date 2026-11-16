@@ -28,17 +28,22 @@ struct RawEdit {
     kind: String,
 }
 
-/// Edits from model output: tolerates a code fence or prose around the
-/// outermost `[...]`. `Err` carries the reason the output is unusable.
+/// Edits from model output: tolerates a code fence or prose around the array,
+/// and reads every array that follows the first `[` back to back (anything
+/// after the last one is ignored). `Err` carries the reason the output is unusable.
 pub fn parse_edits(raw: &str) -> Result<Vec<HopEdit>, String> {
-    let (Some(start), Some(end)) = (raw.find('['), raw.rfind(']')) else {
+    let Some(start) = raw.find('[') else {
         return Err("no JSON array in output".into());
     };
-    if end < start {
-        return Err("no JSON array in output".into());
+    let mut edits: Vec<RawEdit> = Vec::new();
+    let batches = serde_json::Deserializer::from_str(&raw[start..]).into_iter::<Vec<RawEdit>>();
+    for (n, batch) in batches.enumerate() {
+        match batch {
+            Ok(b) => edits.extend(b),
+            Err(e) if n == 0 => return Err(format!("bad edit JSON: {e}")),
+            Err(_) => break,
+        }
     }
-    let edits: Vec<RawEdit> =
-        serde_json::from_str(&raw[start..=end]).map_err(|e| format!("bad edit JSON: {e}"))?;
     Ok(edits
         .into_iter()
         .map(|e| HopEdit {
@@ -707,5 +712,13 @@ mod tests {
         assert!(parse_edits("[]").unwrap().is_empty());
         assert!(parse_edits("Here is the fixed text.").is_err());
         assert!(parse_edits("[not json]").is_err());
+    }
+
+    #[test]
+    fn parsing_reads_back_to_back_arrays_and_ignores_trailing_prose() {
+        let two = "[{\"from\": \"a\", \"to\": \"b\"}]\n[{\"from\": \"c\", \"to\": \"d\"}]\nSee [1] above.";
+        let edits = parse_edits(two).unwrap();
+        assert_eq!(edits.len(), 2);
+        assert_eq!(edits[1].to, "d");
     }
 }
