@@ -458,14 +458,15 @@ fn guard_issues(original: &str, text: &str) -> Vec<String> {
     out
 }
 
-/// A negation or limit the rewrite gains is how idiomatic English restates a
-/// claim ("difficult" -> "not easy", "simply because" -> "only because"); a
-/// lost one can drop a condition, so only losses fall back.
+/// A negation, limit or obligation the rewrite gains is how idiomatic English
+/// restates a claim ("difficult" -> "not easy", "subject to approval" -> "a
+/// manager has to approve"); a lost one can drop a condition, so only losses
+/// fall back.
 fn only_gained(issue: &str) -> bool {
     let Some((group, rest)) = issue.split_once(": ") else {
         return false;
     };
-    if !matches!(group, "negation" | "limit") {
+    if !matches!(group, "negation" | "limit" | "obligation") {
         return false;
     }
     let n: Vec<usize> = rest
@@ -1028,6 +1029,18 @@ mod tests {
         assert!(guard_issues(t, o)
             .iter()
             .any(|i| i.starts_with("question marks")));
+    }
+
+    #[test]
+    fn guard_keeps_a_gained_obligation_but_not_a_lost_one() {
+        let o = "Approval is subject to a manager's sign-off and the team's workload.";
+        let t = "A manager has to sign off, and the team's workload still sets a limit, so approval needs both.";
+        assert!(!guard_issues(o, t)
+            .iter()
+            .any(|i| i.starts_with("obligation")));
+        assert!(guard_issues(t, o)
+            .iter()
+            .any(|i| i.starts_with("obligation")));
     }
 
     #[test]
