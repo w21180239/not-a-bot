@@ -501,7 +501,9 @@ thread_local! {
 }
 
 /// A capitalised word that `doc` only ever uses to open a sentence, line,
-/// heading or list item ("Use", "Plan"): capitalised by position, not a name.
+/// heading or list item ("Use", "Plan"),
+/// or inside a title-case heading ("## Start Training Today"): capitalised by
+/// position or title style, not a name.
 fn only_at_starts(word: &str, doc: &str) -> bool {
     if doc.is_empty()
         || !word.chars().all(char::is_alphabetic)
@@ -526,12 +528,48 @@ fn only_at_starts(word: &str, doc: &str) -> bool {
         let lead = before.trim_end_matches(|c: char| {
             matches!(c, ' ' | '\t' | '#' | '*' | '-' | '>' | '"' | '(' | '_')
         });
-        if !(lead.is_empty() || lead.ends_with(['\n', '.', '!', '?', ':'])) {
+        if !(lead.is_empty() || lead.ends_with(['\n', '.', '!', '?', ':']))
+            && !in_title_heading(doc, pos)
+        {
             return false;
         }
         seen = true;
     }
     seen
+}
+
+/// Whether `pos` falls in a markdown heading, a leading bold label or a
+/// `Subject:` line whose words of four or more letters are all capitalised.
+fn in_title_heading(doc: &str, pos: usize) -> bool {
+    let start = doc[..pos].rfind('\n').map_or(0, |i| i + 1);
+    let end = doc[pos..].find('\n').map_or(doc.len(), |i| pos + i);
+    let line = &doc[start..end];
+    let body = line.trim_start_matches(|c: char| {
+        c.is_whitespace() || c.is_ascii_digit() || matches!(c, '*' | '-' | '.' | '>')
+    });
+    let lead = start + line.len() - body.len();
+    let marked = &doc[start..lead];
+    let span = if body.starts_with('#') || body.starts_with("Subject:") {
+        start..end
+    } else if marked.contains("**") {
+        match body.find("**") {
+            Some(i) => start..lead + i,
+            None => start..end,
+        }
+    } else {
+        return false;
+    };
+    if !span.contains(&pos) {
+        return false;
+    }
+    let long: Vec<&str> = doc[span]
+        .split(|c: char| !c.is_alphabetic())
+        .filter(|w| w.chars().count() >= 4)
+        .collect();
+    long.len() >= 2
+        && long
+            .iter()
+            .all(|w| w.chars().next().is_some_and(char::is_uppercase))
 }
 
 /// A word on the lint list of AI-flavoured vocabulary or a filler marker: the
@@ -1180,6 +1218,19 @@ mod tests {
             .filter(|p| p.trim_end().ends_with(',') && p.contains("Dana"))
             .count();
         assert_eq!(salutations, 1, "{out}");
+    }
+
+    #[test]
+    fn title_case_heading_words_are_not_names() {
+        let doc = "# The Constraining Effect of Algorithms on Consumer Choice\n\n\
+                   **Transit Benefits:** Save on buses.\n\n**10. Give Yourself Grace**\n\n\
+                   Subject: New Job Swap\n\nThe Sonata Lite ships today.\n\n## Meet the Sonata Lite";
+        for w in ["Constraining", "Consumer", "Benefits", "Grace", "Swap"] {
+            assert!(only_at_starts(w, doc), "{w}");
+        }
+        assert!(!only_at_starts("Sonata", doc));
+        assert!(!only_at_starts("Lite", doc));
+        assert!(!only_at_starts("Dana", "Dear Dana Smith,\n\nThanks."));
     }
 
     #[test]
