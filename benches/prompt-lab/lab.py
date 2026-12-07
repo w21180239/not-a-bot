@@ -172,9 +172,14 @@ MEANING = ("You check whether a REWRITE keeps the substantive meaning of an ORIG
            "List every substantive meaning error: a missing, altered or invented name, number, date, amount, ID or "
            "other fact; a flipped negation; a changed qualifier or level of certainty; a changed actor, cause, "
            "condition or order; a dropped claim, request, instruction or warning the reader could act on; an "
-           "invented claim. Ignore harmless reformatting (3 March vs March 3, v2.4.0 vs version 2.4.0).\n"
+           "invented claim; a domain or technical term swapped for a near-synonym that is not exact ('retries' "
+           "as 'attempts', 'collection point' as 'pickup spot'); a changed condition, limit, quantifier or "
+           "modality ('not before', 'within', 'at least', 'any of', 'will' vs 'may'); a request or question "
+           "turned into a command or the reverse. Ignore harmless reformatting (3 March vs March 3, v2.4.0 vs "
+           "version 2.4.0) and plain everyday words rephrased with the same meaning.\n"
            "Reply with ONLY a JSON object, no prose, no code fence:\n"
-           '{{"errors": [{{"type": "fact|negation|certainty|actor|dropped|invented", "severity": "minor|major", '
+           '{{"errors": [{{"type": "fact|negation|certainty|actor|dropped|invented|term|condition|form", '
+           '"severity": "minor|major", '
            '"detail": "<few words>"}}]}}\n'
            "major = a reader would act differently or be misinformed; minor = a small nuance shift. "
            "Output {{\"errors\": []}} when the meaning is kept.\n\n"
@@ -185,7 +190,9 @@ MEANING = ("You check whether a REWRITE keeps the substantive meaning of an ORIG
 def tx_call(chain, text, rep):
     """Final text of `not-a-bot rewrite --chain`, cached by binary build, chain, text and rep."""
     st = os.stat(TX_BIN)
-    k = hashlib.sha256(f"{st.st_size}:{st.st_mtime_ns}\n{chain}\n{rep}\n{text}".encode("utf-8")).hexdigest()[:32]
+    # LAB_TX_TAG separates runs whose config (e.g. NOT_A_BOT_CONFIG model) differs.
+    tag = os.environ.get("LAB_TX_TAG", "")
+    k = hashlib.sha256(f"{st.st_size}:{st.st_mtime_ns}\n{chain}\n{rep}\n{text}{tag and chr(10) + tag}".encode("utf-8")).hexdigest()[:32]
     path = os.path.join(HERE, "cache", "tx", k + ".json")
     if os.path.exists(path):
         return json.load(open(path, encoding="utf-8"))["output"]
@@ -199,7 +206,8 @@ def tx_call(chain, text, rep):
             out = {"error": p.stderr.decode("utf-8", "replace")[:200]}
         if "text" in out:
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            json.dump({"chain": chain, "output": out["text"], "missingFacts": out.get("missingFacts", [])},
+            json.dump({"chain": chain, "output": out["text"], "missingFacts": out.get("missingFacts", []),
+                       "warnings": out.get("warnings", [])},
                       open(path, "w", encoding="utf-8"), ensure_ascii=False)
             return out["text"]
         time.sleep(3 + 5 * i)
@@ -311,7 +319,7 @@ def words(t):
 
 
 def cmd_run(a):
-    corpus = [json.loads(l) for l in open(os.path.join(HERE, "corpus.jsonl"), encoding="utf-8") if l.strip()]
+    corpus = [json.loads(l) for l in open(os.environ.get("LAB_CORPUS") or os.path.join(HERE, "corpus.jsonl"), encoding="utf-8") if l.strip()]
     if a.limit:
         corpus = [corpus[i * len(corpus) // a.limit] for i in range(a.limit)]
     names = a.variants.split(",") if a.variants else list(VARIANTS)
