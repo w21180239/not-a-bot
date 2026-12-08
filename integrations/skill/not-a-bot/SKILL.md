@@ -38,7 +38,7 @@ These hold in every profile and outrank everything below.
 |---|---|
 | Chat, DM, banter | `slack-casual` |
 | Technical discussion in a thread or issue | `slack-thread` |
-| Support staff or customers, support replies, customer-facing copy | `tech-support` |
+| Support staff or customers, support replies, customer-facing copy, in-app text, UI labels | `tech-support` |
 | Docs, ADR, runbook, wiki | `documentation` |
 | Email, formal message to stakeholders | `email` |
 | Anything else | `default` |

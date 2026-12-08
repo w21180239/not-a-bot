@@ -12,6 +12,7 @@ Contents
 5. Inflation: significance, promotional words, -ing clauses, vague attribution and association
 6. Word habits: copula avoidance, synonym cycling, AI vocabulary, dashes, curly quotes
 7. Rhythm: uniform length, repeated openings, forced triads
+8. Interface copy: hints that restate buttons, instruction labels, slogan titles, leaked system state
 
 ## 1. Decorated structure
 
@@ -98,5 +99,19 @@ After: "This PR moves token validation out of the middleware into its own class.
 **Repeated openings** (*weak alone*). Three or more sentences in a row starting with the same word ("We... We... We..."). Merge, or lead with the action. Deliberate repetition for rhythm stays.
 
 **Forced triads** (*weak alone*). Three adjectives, three parallel clauses or three examples where the content has one or two. Real lists of three are fine.
+
+## 8. Interface copy
+
+In-app text, UI labels, empty states and error messages. One sighting justifies an edit.
+
+**Hint that restates its button.** "Click Save to save your changes" under a Save button. Delete the hint, or say what the button does that its label does not.
+
+**Disabled button labelled with an instruction.** A greyed-out button reading "Select a patient first". Keep the action label ("Check in"); put the reason beside it.
+
+**Screen titles written as slogans.** "Your inventory, simplified" on the stock screen. Name the screen ("Stock").
+
+**Server state presented as the user's.** "Your request is in the queue", "Processed locally". Say what the user gets and when ("Ready in about a minute").
+
+**Build or architecture details in user-facing text.** Framework, service, feature-flag, ticket or field names ("Powered by the sync service", "is_active"). Use the words the user sees elsewhere in the product.
 
 Several patterns, the dash rule and some examples are adapted from [blader/humanizer](https://github.com/blader/humanizer) v4.0.0 (MIT, Siqi Chen), which draws on Wikipedia's "Signs of AI writing".
