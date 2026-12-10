@@ -199,6 +199,16 @@ not-a-bot schema --format json | sha256sum    # schema stability
 not-a-bot health --format json
 ```
 
+## Tuning the `standard` preset
+
+Rules for the prompt-lab benches (`benches/prompt-lab`) and candidate iteration.
+
+- **Concurrency ceiling is about 44 `claude -p` processes in total, across all runs.** Around 88 or more hang silently: no error, no quota used, every call times out at 600s and retries. Do not stack runs. About 5 minutes after a launch, check that `benches/prompt-lab/cache/tx` gains new files; with none after 10 minutes, kill the runs and lower the concurrency.
+- **Gate on fact loss and major meaning errors only.** Report minor deviations per text but never fail a candidate on them (they rise with every more thorough rewrite). The gate is no worse fact loss than origin (corefl per set does not rise, known `core.jq` artifacts excluded) and at most 1 major per set.
+- **Test every improved candidate on haiku too** (config `cfg/haiku.toml`, `CFG=... CFGTAG=haiku`, tag it `candNh`) and compare desk, SA and major against the sonnet run on all three sets; haiku is much cheaper. Recommend haiku as the default when the gap is within noise (+-0.05) and fidelity passes. On the cand51 chain both haiku variants failed fidelity: all-haiku scored hb40 desk about 0.98 with up to 7 majors, haiku forward hop plus sonnet back-translation about 0.90 with up to 8 majors, mostly whole arguments dropped from long texts. Retest only on a new base version.
+- **Push progress.** A stage counts as progress when the candidate reproduces (+-0.05), the hold-out moves the same way and fidelity is no worse than origin. Then make the `NAB_EXP_*` switches the default, delete debug code, pass `cargo test`, and push an English commit to `main` (`gh auth switch --user w21180239` first, switch back after). Push each finished candidate's `exp/candN` branch and bench results as well so another machine can continue; candidates below the bar stay off `main`.
+- **Merge PRs without waiting for review:** the repo moves fast, so merge with `gh pr merge --merge` once CI is green. Tags and npm releases are outward actions: ask first.
+
 ## Versioning
 
 `not-a-bot --version` returns semver. Field names and error codes are the public contract; adding optional fields is not a breaking change, removing or renaming one is.
